@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Detective — AI-Powered CSV Analysis</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0d0d0f;
+    --surface: #16161a;
+    --surface2: #1e1e24;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --accent: #7c6aff;
+    --accent2: #a78bfa;
+    --accent-glow: rgba(124,106,255,0.15);
+    --text: #f0eff5;
+    --text2: #9994b0;
+    --text3: #5c5875;
+    --green: #34d399;
+    --green-bg: rgba(52,211,153,0.1);
+    --amber: #fbbf24;
+    --amber-bg: rgba(251,191,36,0.1);
+    --red: #f87171;
+    --red-bg: rgba(248,113,113,0.1);
+    --blue: #60a5fa;
+    --blue-bg: rgba(96,165,250,0.1);
+    --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    --sans: 'Inter', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 14px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+  /* TYPOGRAPHY */
+  h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.03em; }
+  h2 { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.01em; }
+  h3 { font-size: 0.9rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text2); }
+
+  /* LAYOUT */
+  .app { display: grid; grid-template-rows: 56px 1fr; height: 100vh; }
+  .topbar { display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; }
+  .logo-icon { width: 28px; height: 28px; background: var(--accent); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .topbar-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .main { display: grid; grid-template-columns: 300px 1fr 320px; overflow: hidden; }
+
+  /* SIDEBAR */
+  .sidebar { border-right: 1px solid var(--border); overflow-y: auto; background: var(--surface); display: flex; flex-direction: column; }
+  .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+
+  /* UPLOAD ZONE */
+  .upload-zone { border: 1.5px dashed var(--border2); border-radius: 10px; padding: 28px 16px; text-align: center; cursor: pointer; transition: all 0.2s; background: transparent; }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: var(--accent-glow); }
+  .upload-zone input { display: none; }
+  .upload-icon { font-size: 28px; margin-bottom: 8px; }
+  .upload-zone p { font-size: 0.8rem; color: var(--text2); line-height: 1.5; margin-top: 4px; }
+  .upload-zone strong { color: var(--accent2); }
+
+  /* DATASET INFO */
+  .dataset-info { display: none; }
+  .dataset-info.show { display: block; }
+  .info-badge { display: inline-flex; align-items: center; gap: 5px; background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; padding: 4px 10px; font-size: 0.75rem; color: var(--text2); margin: 3px; }
+  .info-badge .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .dot-green { background: var(--green); }
+  .dot-amber { background: var(--amber); }
+  .dot-red { background: var(--red); }
+
+  /* COLUMN LIST */
+  .col-list { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+  .col-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; transition: background 0.15s; font-size: 0.8rem; }
+  .col-item:hover { background: var(--surface2); }
+  .col-type { font-family: var(--mono); font-size: 0.65rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; color: var(--text3); flex-shrink: 0; }
+  .col-null-bar { flex: 1; height: 3px; background: var(--surface2); border-radius: 2px; overflow: hidden; }
+  .col-null-fill { height: 100%; background: var(--red); border-radius: 2px; transition: width 0.4s; }
+
+  /* CENTER PANEL */
+  .center { display: flex; flex-direction: column; overflow: hidden; }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 20px; gap: 4px; flex-shrink: 0; }
+  .tab { padding: 14px 16px; font-size: 0.82rem; font-weight: 500; color: var(--text2); cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.2s; white-space: nowrap; }
+  .tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+  .tab-panel { display: none; flex: 1; overflow-y: auto; padding: 20px; }
+  .tab-panel.active { display: flex; flex-direction: column; gap: 16px; }
+
+  /* EMPTY STATE */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 12px; color: var(--text3); }
+  .empty-state svg { opacity: 0.3; }
+  .empty-state p { font-size: 0.85rem; text-align: center; max-width: 280px; line-height: 1.6; }
+
+  /* STAT CARDS */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .stat-card .label { font-size: 0.7rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .stat-card .value { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; }
+  .stat-card .sub { font-size: 0.7rem; color: var(--text2); margin-top: 2px; }
+
+  /* QUALITY FLAGS */
+  .quality-list { display: flex; flex-direction: column; gap: 8px; }
+  .quality-item { display: flex; align-items: flex-start; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .quality-badge { flex-shrink: 0; font-size: 0.65rem; font-weight: 600; padding: 2px 7px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 1px; }
+  .badge-warn { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(251,191,36,0.2); }
+  .badge-error { background: var(--red-bg); color: var(--red); border: 1px solid rgba(248,113,113,0.2); }
+  .badge-info { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(96,165,250,0.2); }
+  .badge-ok { background: var(--green-bg); color: var(--green); border: 1px solid rgba(52,211,153,0.2); }
+  .quality-item .title { font-size: 0.82rem; font-weight: 500; margin-bottom: 2px; }
+  .quality-item .desc { font-size: 0.75rem; color: var(--text2); line-height: 1.5; }
+
+  /* DATA TABLE */
+  .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+  thead tr { background: var(--surface2); }
+  th { padding: 10px 14px; text-align: left; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text3); font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--border); }
+  td { padding: 8px 14px; border-bottom: 1px solid var(--border); color: var(--text); white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 0.75rem; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface2); }
+  .td-null { color: var(--text3); font-style: italic; }
+
+  /* CHART AREA */
+  .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .chart-card h3 { font-size: 0.72rem; margin-bottom: 10px; }
+  .chart-card canvas { max-height: 180px; }
+
+  /* INSIGHTS */
+  .insight-card { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 10px; padding: 14px 16px; }
+  .insight-card .insight-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent2); margin-bottom: 6px; font-weight: 600; }
+  .insight-card p { font-size: 0.82rem; color: var(--text); line-height: 1.6; }
+
+  /* CHAT PANEL */
+  .chat-panel { border-left: 1px solid var(--border); display: flex; flex-direction: column; background: var(--surface); overflow: hidden; }
+  .chat-header { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .chat-status { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  .chat-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 100%; }
+  .msg-user { align-self: flex-end; }
+  .msg-user .bubble { background: var(--accent); color: white; border-radius: 12px 12px 3px 12px; padding: 8px 12px; font-size: 0.8rem; line-height: 1.5; }
+  .msg-ai .bubble { background: var(--surface2); border: 1px solid var(--border2); border-radius: 12px 12px 12px 3px; padding: 10px 12px; font-size: 0.8rem; line-height: 1.5; color: var(--text); }
+  .msg-ai .bubble code { font-family: var(--mono); font-size: 0.72rem; background: var(--bg); border-radius: 3px; padding: 1px 4px; color: var(--accent2); }
+  .msg-ai .bubble .code-block-inline { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 0.7rem; color: var(--text2); margin-top: 8px; white-space: pre-wrap; overflow-x: auto; }
+  .msg-label { font-size: 0.65rem; color: var(--text3); margin-bottom: 3px; padding: 0 4px; }
+  .msg-user .msg-label { text-align: right; }
+  .chat-input-area { padding: 12px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  .chat-input-row { display: flex; gap: 6px; background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px; padding: 6px 8px; transition: border-color 0.2s; }
+  .chat-input-row:focus-within { border-color: var(--accent); }
+  .chat-input-row textarea { flex: 1; background: none; border: none; outline: none; color: var(--text); font-size: 0.82rem; font-family: var(--sans); resize: none; min-height: 36px; max-height: 100px; line-height: 1.5; padding: 4px 2px; }
+  .chat-input-row textarea::placeholder { color: var(--text3); }
+  .send-btn { align-self: flex-end; width: 30px; height: 30px; border-radius: 7px; background: var(--accent); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: opacity 0.2s; }
+  .send-btn:hover { opacity: 0.85; }
+  .send-btn:disabled { opacity: 0.3; cursor: default; }
+  .quick-prompts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .quick-btn { font-size: 0.7rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 4px 10px; color: var(--text2); cursor: pointer; transition: all 0.15s; white-space: nowrap; }
+  .quick-btn:hover { border-color: var(--accent); color: var(--accent2); }
+
+  /* BUTTONS */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 7px; font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: all 0.15s; border: none; }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-ghost { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
+  .btn-ghost:hover { border-color: var(--border2); color: var(--text); }
+  .btn-sm { padding: 5px 10px; font-size: 0.75rem; }
+
+  /* API KEY */
+  .api-key-row { display: flex; gap: 6px; align-items: center; }
+  .api-key-row input { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; color: var(--text); font-size: 0.78rem; outline: none; font-family: var(--mono); }
+  .api-key-row input:focus { border-color: var(--accent); }
+  .api-key-row input::placeholder { color: var(--text3); }
+
+  /* SECTION HEADER */
+  .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+
+  /* LOADING */
+  .typing-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text2); animation: bounce 1.2s infinite; margin: 0 2px; }
+  .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-5px)} }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+  /* TOASTS */
+  .toast-container { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 999; pointer-events: none; }
+  .toast { background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; padding: 9px 16px; font-size: 0.78rem; color: var(--text); animation: fadeUp 0.3s ease; }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+  /* REPORT */
+  .report-section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .report-section h2 { font-size: 0.85rem; margin-bottom: 10px; color: var(--text); }
+
+  /* NUMERIC PILL */
+  .num-pill { font-family: var(--mono); font-size: 0.7rem; background: var(--surface2); border-radius: 4px; padding: 1px 6px; color: var(--accent2); }
+
+  .progress-bar { height: 4px; background: var(--surface2); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+  .progress-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+
+  /* Responsive */
+  @media (max-width: 1100px) {
+    .main { grid-template-columns: 260px 1fr 280px; }
+  }
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+    .sidebar { border-right: none; border-bottom: 1px solid var(--border); max-height: 280px; }
+    .chat-panel { border-left: none; border-top: 1px solid var(--border); height: 340px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="logo">
+      <div class="logo-icon">🔍</div>
+      Data Detective
+    </div>
+    <span style="color:var(--text3);font-size:0.75rem;margin-left:4px">AI-powered CSV analysis</span>
+    <div class="topbar-right">
+      <div style="display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 12px;font-size:0.75rem;color:var(--text2)">
+        <span style="font-weight:700;color:var(--accent2);letter-spacing:-0.02em">PowerStack</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="exportReport()" id="export-btn" disabled>
+        ↓ Export report
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div class="main">
+
+    <!-- LEFT SIDEBAR -->
+    <div class="sidebar">
+      <div class="sidebar-section">
+        <div class="section-header">
+          <h3>Dataset</h3>
+          <button class="btn btn-ghost btn-sm" id="clear-btn" style="display:none" onclick="clearData()">Clear</button>
+        </div>
+
+        <label class="upload-zone" id="upload-zone">
+          <input type="file" id="file-input" accept=".csv,.tsv" onchange="handleFile(this.files[0])">
+          <div class="upload-icon">📂</div>
+          <strong>Click to upload CSV</strong>
+          <p>or drag &amp; drop<br>Supports CSV, TSV up to 50MB</p>
+        </label>
+
+        <div class="dataset-info" id="dataset-info">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+            <span id="file-name" style="font-size:0.82rem;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
+          </div>
+          <div id="info-badges"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-section" style="flex:1">
+        <div class="section-header">
+          <h3>Columns <span id="col-count" class="num-pill" style="margin-left:4px"></span></h3>
+          <input type="text" id="col-search" placeholder="Search..." style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:3px 8px;color:var(--text);font-size:0.72rem;width:90px;outline:none" oninput="filterCols(this.value)">
+        </div>
+        <div class="col-list" id="col-list">
+          <p style="color:var(--text3);font-size:0.78rem">Upload a CSV to see columns</p>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <h3 style="margin-bottom:8px">Quick stats</h3>
+        <div id="quick-stats" style="display:flex;flex-direction:column;gap:6px">
+          <p style="color:var(--text3);font-size:0.78rem">—</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER PANEL -->
+    <div class="center">
+      <div class="tabs">
+        <div class="tab active" onclick="showTab('overview')">Overview</div>
+        <div class="tab" onclick="showTab('quality')">Quality</div>
+        <div class="tab" onclick="showTab('charts')">Charts</div>
+        <div class="tab" onclick="showTab('data')">Data</div>
+        <div class="tab" onclick="showTab('insights')">AI Insights</div>
+      </div>
+
+      <!-- OVERVIEW -->
+      <div class="tab-panel active" id="tab-overview">
+        <div class="empty-state" id="overview-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+          <p>Upload a CSV file to start analyzing your data</p>
+        </div>
+        <div id="overview-content" style="display:none">
+          <div class="stat-grid" id="stat-grid"></div>
+          <div>
+            <h2 style="margin-bottom:10px">Column overview</h2>
+            <div id="col-overview"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- QUALITY -->
+      <div class="tab-panel" id="tab-quality">
+        <div class="empty-state" id="quality-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <p>Data quality report will appear here after upload</p>
+        </div>
+        <div id="quality-content" style="display:none">
+          <div class="quality-list" id="quality-list"></div>
+        </div>
+      </div>
+
+      <!-- CHARTS -->
+      <div class="tab-panel" id="tab-charts">
+        <div class="empty-state" id="charts-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <p>Auto-generated charts will appear here</p>
+        </div>
+        <div id="charts-content" style="display:none" class="chart-grid"></div>
+      </div>
+
+      <!-- DATA TABLE -->
+      <div class="tab-panel" id="tab-data">
+        <div class="empty-state" id="data-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+          <p>Raw data preview will appear here</p>
+        </div>
+        <div id="data-content" style="display:none">
+          <div class="section-header" style="margin-bottom:10px">
+            <span style="font-size:0.78rem;color:var(--text2)" id="row-info"></span>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input type="text" id="table-search" placeholder="Filter rows..." style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 10px;color:var(--text);font-size:0.75rem;width:160px;outline:none" oninput="filterTable(this.value)">
+              <select id="col-filter" onchange="filterByCol(this.value)" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 8px;color:var(--text);font-size:0.75rem;outline:none">
+                <option value="">All columns</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" id="table-wrap"></div>
+          <div style="display:flex;gap:8px;margin-top:10px;justify-content:center" id="pagination"></div>
+        </div>
+      </div>
+
+      <!-- AI INSIGHTS -->
+      <div class="tab-panel" id="tab-insights">
+        <div class="empty-state" id="insights-empty">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <p>Upload a CSV and add your Claude API key to generate AI-powered insights</p>
+        </div>
+        <div id="insights-content" style="display:none;flex-direction:column;gap:12px">
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary" onclick="generateInsights()">✦ Generate insights</button>
+            <button class="btn btn-ghost" onclick="generateInsights(true)">↻ Refresh</button>
+          </div>
+          <div id="insights-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHAT PANEL -->
+    <div class="chat-panel">
+      <div class="chat-header">
+        <div class="chat-status" id="chat-status"></div>
+        <h2 style="font-size:0.85rem">Ask your data</h2>
+      </div>
+      <div class="chat-messages" id="chat-messages">
+        <div class="msg msg-ai">
+          <div class="msg-label">Detective</div>
+          <div class="bubble">Upload a CSV and ask me anything about it. I can find patterns, explain anomalies, and surface insights hidden in your data.</div>
+        </div>
+      </div>
+      <div class="chat-input-area">
+        <div class="quick-prompts" id="quick-prompts">
+          <button class="quick-btn" onclick="quickAsk('What are the top 3 insights from this data?')">Top insights</button>
+          <button class="quick-btn" onclick="quickAsk('Which columns have the most missing values?')">Null analysis</button>
+          <button class="quick-btn" onclick="quickAsk('What are the outliers in numeric columns?')">Outliers</button>
+          <button class="quick-btn" onclick="quickAsk('Summarize the distribution of each numeric column')">Distributions</button>
+        </div>
+        <div class="chat-input-row">
+          <textarea id="chat-input" placeholder="Ask anything about your data..." rows="1"
+            onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"
+            oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'"></textarea>
+          <button class="send-btn" id="send-btn" onclick="sendMessage()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ===================== STATE =====================
+let state = {
+  raw: null,
+  data: [],
+  headers: [],
+  profile: null,
+  filename: '',
+  chatHistory: [],
+  currentPage: 0,
+  pageSize: 50,
+  filteredData: null,
+  chartInstances: []
+};
+
+
+
+// ===================== FILE HANDLING =====================
+const uploadZone = document.getElementById('upload-zone');
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+});
+
+function handleFile(file) {
+  if (!file) return;
+  state.filename = file.name;
+  toast('Parsing ' + file.name + '...');
+
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    dynamicTyping: true,
+    complete: result => {
+      state.data = result.data;
+      state.headers = result.meta.fields || [];
+      state.raw = result;
+      buildProfile();
+      renderAll();
+      toast('Loaded ' + state.data.length.toLocaleString() + ' rows ✓');
+    },
+    error: e => toast('Parse error: ' + e.message)
+  });
+}
+
+// ===================== PROFILING ENGINE =====================
+function buildProfile() {
+  const { data, headers } = state;
+  const n = data.length;
+
+  const colStats = {};
+  headers.forEach(col => {
+    const vals = data.map(r => r[col]);
+    const nonNull = vals.filter(v => v !== null && v !== '' && v !== undefined);
+    const nullCount = n - nonNull.length;
+    const numeric = nonNull.filter(v => typeof v === 'number' && !isNaN(v));
+    const isNumeric = numeric.length / (nonNull.length || 1) > 0.7;
+    const unique = new Set(nonNull.map(String)).size;
+
+    let stats = {
+      nullCount, nullPct: +((nullCount / n) * 100).toFixed(1),
+      unique, type: isNumeric ? 'numeric' : (unique < 20 && n > 20 ? 'categorical' : 'text'),
+      sample: nonNull.slice(0, 3).map(String)
+    };
+
+    if (isNumeric && numeric.length > 0) {
+      const sorted = [...numeric].sort((a, b) => a - b);
+      const sum = numeric.reduce((a, b) => a + b, 0);
+      const mean = sum / numeric.length;
+      const variance = numeric.reduce((a, b) => a + (b - mean) ** 2, 0) / numeric.length;
+      const q1 = sorted[Math.floor(sorted.length * 0.25)];
+      const q3 = sorted[Math.floor(sorted.length * 0.75)];
+      const iqr = q3 - q1;
+      const outliers = numeric.filter(v => v < q1 - 1.5 * iqr || v > q3 + 1.5 * iqr);
+      stats = { ...stats, min: sorted[0], max: sorted[sorted.length - 1], mean: +mean.toFixed(2),
+        median: sorted[Math.floor(sorted.length / 2)], std: +Math.sqrt(variance).toFixed(2),
+        q1, q3, iqr: +iqr.toFixed(2), outlierCount: outliers.length, sum: +sum.toFixed(2) };
+    }
+    colStats[col] = stats;
+  });
+
+  const totalNulls = Object.values(colStats).reduce((a, c) => a + c.nullCount, 0);
+  const dupRows = n - new Set(data.map(r => JSON.stringify(r))).size;
+
+  state.profile = {
+    rows: n, cols: headers.length, totalNulls,
+    totalCells: n * headers.length,
+    nullPct: +((totalNulls / (n * headers.length)) * 100).toFixed(1),
+    duplicates: dupRows, colStats,
+    filename: state.filename
+  };
+}
+
+// ===================== RENDER ALL =====================
+function renderAll() {
+  renderSidebar();
+  renderOverview();
+  renderQuality();
+  renderCharts();
+  renderTable();
+  document.getElementById('overview-empty').style.display = 'none';
+  document.getElementById('overview-content').style.display = 'block';
+  document.getElementById('quality-empty').style.display = 'none';
+  document.getElementById('quality-content').style.display = 'block';
+  document.getElementById('charts-empty').style.display = 'none';
+  document.getElementById('charts-content').style.display = 'block';
+  document.getElementById('data-empty').style.display = 'none';
+  document.getElementById('data-content').style.display = 'block';
+  document.getElementById('insights-empty').style.display = 'none';
+  document.getElementById('insights-content').style.display = 'flex';
+  document.getElementById('clear-btn').style.display = 'flex';
+  document.getElementById('export-btn').disabled = false;
+
+  document.getElementById('file-name').textContent = state.filename;
+  document.getElementById('dataset-info').classList.add('show');
+  document.getElementById('upload-zone').style.display = 'none';
+  addSystemMessage('Dataset loaded: **' + state.filename + '** — ' + state.profile.rows.toLocaleString() + ' rows × ' + state.profile.cols + ' columns. Ask me anything!');
+}
+
+// ===================== SIDEBAR =====================
+function renderSidebar() {
+  const { profile, headers } = state;
+  const cs = profile.colStats;
+
+  // Info badges
+  document.getElementById('info-badges').innerHTML = [
+    `<span class="info-badge"><span class="dot dot-green"></span>${profile.rows.toLocaleString()} rows</span>`,
+    `<span class="info-badge"><span class="dot dot-green"></span>${profile.cols} columns</span>`,
+    profile.nullPct > 0 ? `<span class="info-badge"><span class="dot dot-amber"></span>${profile.nullPct}% nulls</span>` : '',
+    profile.duplicates > 0 ? `<span class="info-badge"><span class="dot dot-red"></span>${profile.duplicates} dupes</span>` : ''
+  ].join('');
+
+  // Column list
+  document.getElementById('col-count').textContent = headers.length;
+  renderColList(headers);
+
+  // Quick stats
+  const numCols = headers.filter(c => cs[c].type === 'numeric');
+  const catCols = headers.filter(c => cs[c].type === 'categorical');
+  document.getElementById('quick-stats').innerHTML = `
+    <div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:var(--text3)">Numeric cols</span><span class="num-pill">${numCols.length}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:var(--text3)">Categorical cols</span><span class="num-pill">${catCols.length}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:var(--text3)">Total cells</span><span class="num-pill">${profile.totalCells.toLocaleString()}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:var(--text3)">Null cells</span><span class="num-pill" style="color:${profile.totalNulls>0?'var(--amber)':'var(--green)'}">${profile.totalNulls.toLocaleString()}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.75rem"><span style="color:var(--text3)">Duplicate rows</span><span class="num-pill" style="color:${profile.duplicates>0?'var(--red)':'var(--green)'}">${profile.duplicates}</span></div>
+  `;
+}
+
+function renderColList(cols) {
+  const cs = state.profile.colStats;
+  document.getElementById('col-list').innerHTML = cols.map(col => {
+    const s = cs[col];
+    const typeColor = s.type === 'numeric' ? 'var(--blue)' : s.type === 'categorical' ? 'var(--green)' : 'var(--text3)';
+    const shortType = s.type === 'numeric' ? 'num' : s.type === 'categorical' ? 'cat' : 'txt';
+    return `<div class="col-item" onclick="quickAsk('Analyze the ${col} column in detail')">
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)">${col}</span>
+      <span class="col-type" style="color:${typeColor}">${shortType}</span>
+      <div class="col-null-bar"><div class="col-null-fill" style="width:${s.nullPct}%"></div></div>
+    </div>`;
+  }).join('');
+}
+
+function filterCols(q) {
+  const cols = state.headers.filter(c => c.toLowerCase().includes(q.toLowerCase()));
+  renderColList(cols);
+}
+
+// ===================== OVERVIEW =====================
+function renderOverview() {
+  const p = state.profile;
+  const numCols = state.headers.filter(c => p.colStats[c].type === 'numeric');
+  const healthScore = Math.round(100 - p.nullPct - (p.duplicates / p.rows * 100));
+
+  document.getElementById('stat-grid').innerHTML = [
+    { label: 'Rows', value: p.rows.toLocaleString(), sub: 'total records', color: 'var(--accent2)' },
+    { label: 'Columns', value: p.cols, sub: 'features', color: 'var(--blue)' },
+    { label: 'Data health', value: Math.max(0, healthScore) + '%', sub: 'completeness score', color: healthScore > 80 ? 'var(--green)' : healthScore > 50 ? 'var(--amber)' : 'var(--red)' },
+    { label: 'Null cells', value: p.totalNulls.toLocaleString(), sub: p.nullPct + '% of all cells', color: p.totalNulls > 0 ? 'var(--amber)' : 'var(--green)' },
+    { label: 'Duplicate rows', value: p.duplicates, sub: 'exact matches', color: p.duplicates > 0 ? 'var(--red)' : 'var(--green)' },
+    { label: 'Numeric cols', value: numCols.length, sub: 'analyzable', color: 'var(--green)' }
+  ].map(s => `<div class="stat-card"><div class="label">${s.label}</div><div class="value" style="color:${s.color}">${s.value}</div><div class="sub">${s.sub}</div></div>`).join('');
+
+  // Column overview table
+  const cs = p.colStats;
+  document.getElementById('col-overview').innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Column</th><th>Type</th><th>Unique</th><th>Null %</th><th>Min</th><th>Max</th><th>Mean</th><th>Sample values</th>
+        </tr></thead>
+        <tbody>${state.headers.map(col => {
+          const s = cs[col];
+          const typeColor = s.type === 'numeric' ? 'var(--blue)' : s.type === 'categorical' ? 'var(--green)' : 'var(--text2)';
+          return `<tr>
+            <td style="color:var(--text);font-weight:500">${col}</td>
+            <td><span style="color:${typeColor};font-family:var(--mono);font-size:0.72rem">${s.type}</span></td>
+            <td>${s.unique.toLocaleString()}</td>
+            <td style="color:${s.nullPct>10?'var(--red)':s.nullPct>0?'var(--amber)':'var(--green)'}">${s.nullPct}%</td>
+            <td>${s.min !== undefined ? s.min : '—'}</td>
+            <td>${s.max !== undefined ? s.max : '—'}</td>
+            <td>${s.mean !== undefined ? s.mean : '—'}</td>
+            <td style="color:var(--text2)">${s.sample.slice(0, 2).join(', ')}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>`;
+}
+
+// ===================== QUALITY =====================
+function renderQuality() {
+  const p = state.profile;
+  const cs = p.colStats;
+  const items = [];
+
+  // Nulls
+  const nullCols = state.headers.filter(c => cs[c].nullPct > 0).sort((a,b) => cs[b].nullPct - cs[a].nullPct);
+  if (nullCols.length === 0) {
+    items.push({ type: 'ok', title: 'No missing values', desc: 'All columns are 100% complete — excellent data quality.' });
+  } else {
+    nullCols.forEach(col => {
+      const s = cs[col];
+      const sev = s.nullPct > 30 ? 'error' : 'warn';
+      items.push({ type: sev, title: `"${col}" has ${s.nullPct}% missing values`, desc: `${s.nullCount.toLocaleString()} of ${p.rows.toLocaleString()} rows are null. ${s.nullPct > 30 ? 'Consider dropping or imputing this column.' : 'Minor missingness — imputation or row removal may suffice.'}` });
+    });
+  }
+
+  // Duplicates
+  if (p.duplicates > 0) {
+    items.push({ type: 'error', title: `${p.duplicates} duplicate rows detected`, desc: `${((p.duplicates/p.rows)*100).toFixed(1)}% of rows are exact duplicates. These should be removed before analysis.` });
+  } else {
+    items.push({ type: 'ok', title: 'No duplicate rows', desc: 'All rows are unique.' });
+  }
+
+  // Outliers
+  const outCols = state.headers.filter(c => cs[c].type === 'numeric' && cs[c].outlierCount > 0);
+  outCols.forEach(col => {
+    const s = cs[col];
+    items.push({ type: s.outlierCount > p.rows * 0.05 ? 'warn' : 'info', title: `"${col}" has ${s.outlierCount} outliers (IQR method)`, desc: `Values outside [${(s.q1 - 1.5 * s.iqr).toFixed(2)}, ${(s.q3 + 1.5 * s.iqr).toFixed(2)}]. Mean: ${s.mean}, Std: ${s.std}. Review if these are valid extremes or data errors.` });
+  });
+
+  // Cardinality
+  const highCard = state.headers.filter(c => cs[c].type === 'text' && cs[c].unique === p.rows);
+  highCard.forEach(col => {
+    items.push({ type: 'info', title: `"${col}" has all-unique values`, desc: 'Likely an ID column. Not useful as a feature; consider excluding from analysis.' });
+  });
+
+  // Low variance
+  const constCols = state.headers.filter(c => cs[c].unique === 1);
+  constCols.forEach(col => {
+    items.push({ type: 'warn', title: `"${col}" has only one unique value`, desc: 'Zero-variance column. Provides no information — consider dropping.' });
+  });
+
+  document.getElementById('quality-list').innerHTML = items.map(item => `
+    <div class="quality-item">
+      <span class="quality-badge badge-${item.type}">${item.type === 'ok' ? '✓ OK' : item.type.toUpperCase()}</span>
+      <div><div class="title">${item.title}</div><div class="desc">${item.desc}</div></div>
+    </div>`).join('');
+}
+
+// ===================== CHARTS =====================
+function renderCharts() {
+  state.chartInstances.forEach(c => c.destroy());
+  state.chartInstances = [];
+  const p = state.profile;
+  const cs = p.colStats;
+  const container = document.getElementById('charts-content');
+  container.innerHTML = '';
+
+  const numCols = state.headers.filter(c => cs[c].type === 'numeric').slice(0, 4);
+  const catCols = state.headers.filter(c => cs[c].type === 'categorical').slice(0, 2);
+
+  // Null % bar chart
+  const nullData = state.headers.map(c => ({ col: c, pct: cs[c].nullPct })).filter(x => x.pct > 0).slice(0, 12);
+  if (nullData.length > 0) {
+    const card = makeChartCard('Missing values by column (%)');
+    container.appendChild(card);
+    const chart = new Chart(card.querySelector('canvas'), {
+      type: 'bar',
+      data: { labels: nullData.map(x => x.col), datasets: [{ data: nullData.map(x => x.pct), backgroundColor: '#f87171', borderRadius: 4 }] },
+      options: chartOpts('Null %', 0, 100)
+    });
+    state.chartInstances.push(chart);
+  }
+
+  // Distributions for numeric cols
+  numCols.forEach(col => {
+    const vals = state.data.map(r => r[col]).filter(v => typeof v === 'number' && !isNaN(v));
+    if (vals.length < 5) return;
+    const bins = 20;
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const binSize = (max - min) / bins || 1;
+    const counts = Array(bins).fill(0);
+    vals.forEach(v => { const i = Math.min(bins - 1, Math.floor((v - min) / binSize)); counts[i]++; });
+    const labels = Array.from({length: bins}, (_, i) => (min + i * binSize).toFixed(1));
+    const card = makeChartCard('Distribution: ' + col);
+    container.appendChild(card);
+    const chart = new Chart(card.querySelector('canvas'), {
+      type: 'bar',
+      data: { labels, datasets: [{ data: counts, backgroundColor: '#7c6aff', borderRadius: 2 }] },
+      options: chartOpts('Count')
+    });
+    state.chartInstances.push(chart);
+  });
+
+  // Category frequency for categorical cols
+  catCols.forEach(col => {
+    const freq = {};
+    state.data.forEach(r => { const v = String(r[col] ?? 'null'); freq[v] = (freq[v] || 0) + 1; });
+    const sorted = Object.entries(freq).sort((a,b) => b[1]-a[1]).slice(0, 10);
+    const card = makeChartCard('Top values: ' + col);
+    container.appendChild(card);
+    const colors = ['#7c6aff','#34d399','#60a5fa','#fbbf24','#f87171','#a78bfa','#4ade80','#93c5fd','#fcd34d','#fca5a5'];
+    const chart = new Chart(card.querySelector('canvas'), {
+      type: 'bar',
+      data: { labels: sorted.map(x => x[0]), datasets: [{ data: sorted.map(x => x[1]), backgroundColor: colors, borderRadius: 4 }] },
+      options: chartOpts('Count')
+    });
+    state.chartInstances.push(chart);
+  });
+
+  // Correlation heatmap (simplified — scatter of top 2 numeric cols)
+  if (numCols.length >= 2) {
+    const [cx, cy] = numCols;
+    const pts = state.data.slice(0, 300).filter(r => typeof r[cx] === 'number' && typeof r[cy] === 'number').map(r => ({x: r[cx], y: r[cy]}));
+    if (pts.length > 10) {
+      const card = makeChartCard(`Scatter: ${cx} vs ${cy}`);
+      container.appendChild(card);
+      const chart = new Chart(card.querySelector('canvas'), {
+        type: 'scatter',
+        data: { datasets: [{ data: pts, backgroundColor: 'rgba(124,106,255,0.4)', pointRadius: 3 }] },
+        options: { ...chartOpts(''), plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `(${ctx.parsed.x.toFixed(2)}, ${ctx.parsed.y.toFixed(2)})` } } }, scales: { x: { ticks: { color: '#9994b0', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' }, title: { display: true, text: cx, color: '#9994b0', font: { size: 10 } } }, y: { ticks: { color: '#9994b0', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' }, title: { display: true, text: cy, color: '#9994b0', font: { size: 10 } } } } }
+      });
+      state.chartInstances.push(chart);
+    }
+  }
+
+  if (container.children.length === 0) {
+    container.innerHTML = '<p style="color:var(--text3);font-size:0.82rem;padding:20px">Not enough numeric or categorical data to render charts.</p>';
+  }
+}
+
+function makeChartCard(title) {
+  const card = document.createElement('div');
+  card.className = 'chart-card';
+  card.innerHTML = `<h3>${title}</h3><canvas></canvas>`;
+  return card;
+}
+
+function chartOpts(yLabel, min, max) {
+  return {
+    responsive: true, maintainAspectRatio: true,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: '#9994b0', font: { size: 9 }, maxRotation: 35 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+      y: { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ticks: { color: '#9994b0', font: { size: 9 } }, grid: { color: 'rgba(255,255,255,0.04)' }, title: yLabel ? { display: true, text: yLabel, color: '#9994b0', font: { size: 9 } } : {} }
+    }
+  };
+}
+
+// ===================== TABLE =====================
+let allRows = [], filteredRows = [];
+function renderTable() {
+  allRows = [...state.data];
+  filteredRows = [...allRows];
+  state.currentPage = 0;
+
+  const sel = document.getElementById('col-filter');
+  sel.innerHTML = '<option value="">All columns</option>' + state.headers.map(c => `<option value="${c}">${c}</option>`).join('');
+
+  renderTablePage();
+}
+
+function renderTablePage() {
+  const start = state.currentPage * state.pageSize;
+  const pageRows = filteredRows.slice(start, start + state.pageSize);
+  const total = filteredRows.length;
+  document.getElementById('row-info').textContent = `Showing ${start+1}–${Math.min(start+state.pageSize,total)} of ${total.toLocaleString()} rows`;
+
+  const display = state.selectedCols || state.headers;
+  document.getElementById('table-wrap').innerHTML = `
+    <table>
+      <thead><tr>${display.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+      <tbody>${pageRows.map(row => `<tr>${display.map(col => {
+        const v = row[col];
+        const isNull = v === null || v === '' || v === undefined;
+        return `<td class="${isNull?'td-null':''}">${isNull ? 'null' : String(v)}</td>`;
+      }).join('')}</tr>`).join('')}</tbody>
+    </table>`;
+
+  const pages = Math.ceil(total / state.pageSize);
+  document.getElementById('pagination').innerHTML = Array.from({length: Math.min(pages, 7)}, (_, i) => {
+    const page = pages > 7 && i > 3 ? pages - 7 + i : i;
+    return `<button class="btn btn-ghost btn-sm" style="${page===state.currentPage?'border-color:var(--accent);color:var(--accent2)':''}" onclick="goPage(${page})">${page+1}</button>`;
+  }).join('') + (pages > 7 ? `<span style="color:var(--text3);font-size:0.75rem;align-self:center">… ${pages} pages</span>` : '');
+}
+
+function goPage(p) { state.currentPage = p; renderTablePage(); }
+
+function filterTable(q) {
+  q = q.toLowerCase();
+  filteredRows = q ? allRows.filter(r => state.headers.some(c => String(r[c] ?? '').toLowerCase().includes(q))) : [...allRows];
+  state.currentPage = 0;
+  renderTablePage();
+}
+
+function filterByCol(col) {
+  state.selectedCols = col ? [col] : null;
+  renderTablePage();
+}
+
+// ===================== ANTHROPIC API =====================
+
+async function callClaude(systemPrompt, userPrompt) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1000,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userPrompt }]
+    })
+  });
+
+  const data = await res.json();
+
+  if (!res.ok) {
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+
+  const content = data.content?.map(b => b.type === 'text' ? b.text : '').join('');
+  if (!content) throw new Error('Empty response from API');
+  return content;
+}
+
+function buildDataContext() {
+  const p = state.profile;
+  const cs = p.colStats;
+  const numCols = state.headers.filter(c => cs[c].type === 'numeric');
+  const catCols = state.headers.filter(c => cs[c].type === 'categorical');
+  const sample = state.data.slice(0, 5);
+
+  return `Dataset: "${p.filename}" | ${p.rows} rows × ${p.cols} columns
+
+COLUMN STATS:
+${state.headers.map(col => {
+  const s = cs[col];
+  let info = `- ${col} [${s.type}]: ${s.unique} unique, ${s.nullPct}% null`;
+  if (s.type === 'numeric') info += `, min=${s.min}, max=${s.max}, mean=${s.mean}, std=${s.std}, outliers=${s.outlierCount}`;
+  if (s.type === 'categorical') info += `, top values: ${s.sample.join(', ')}`;
+  return info;
+}).join('\n')}
+
+DATA QUALITY:
+- Total null cells: ${p.totalNulls} (${p.nullPct}%)
+- Duplicate rows: ${p.duplicates}
+- Numeric columns: ${numCols.join(', ')}
+- Categorical columns: ${catCols.join(', ')}
+
+SAMPLE ROWS (first 5):
+${JSON.stringify(sample, null, 2)}`;
+}
+
+// ===================== CHAT =====================
+const SYSTEM_PROMPT = `You are Data Detective, an expert data analyst AI assistant. You analyze CSV datasets and answer questions about them clearly and accurately.
+
+Rules:
+- Be specific — reference actual column names, numbers, and statistics from the data
+- When relevant, suggest what pandas/PySpark code could compute the answer
+- Flag surprising findings with "🔍 Interesting:" prefix
+- Keep answers concise but complete (2–5 sentences usually)
+- If the user asks for code, provide clean Python/pandas code in a code block
+- Format numbers clearly (use commas for thousands)`;
+
+async function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  if (!state.data.length) { toast('Upload a CSV first'); return; }
+
+  input.value = '';
+  input.style.height = 'auto';
+  addUserMessage(text);
+  state.chatHistory.push({ role: 'user', content: text });
+
+  const typingId = addTyping();
+  document.getElementById('send-btn').disabled = true;
+
+  try {
+    const context = buildDataContext();
+    const userPrompt = `${context}\n\nConversation so far:\n${state.chatHistory.slice(-6,-1).map(m => `${m.role}: ${m.content}`).join('\n')}\n\nUser question: ${text}`;
+    const reply = await callClaude(SYSTEM_PROMPT, userPrompt);
+    removeTyping(typingId);
+    addAIMessage(reply);
+    state.chatHistory.push({ role: 'assistant', content: reply });
+  } catch (e) {
+    removeTyping(typingId);
+    addAIMessage('Error: ' + e.message);
+  }
+  document.getElementById('send-btn').disabled = false;
+}
+
+function quickAsk(q) {
+  if (!state.data.length) { toast('Upload a CSV first'); return; }
+  document.getElementById('chat-input').value = q;
+  sendMessage();
+}
+
+function addUserMessage(text) {
+  const msgs = document.getElementById('chat-messages');
+  msgs.innerHTML += `<div class="msg msg-user"><div class="msg-label">You</div><div class="bubble">${escHtml(text)}</div></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function addAIMessage(text) {
+  const msgs = document.getElementById('chat-messages');
+  const formatted = formatAIMessage(text);
+  msgs.innerHTML += `<div class="msg msg-ai"><div class="msg-label">Detective</div><div class="bubble">${formatted}</div></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function addSystemMessage(text) {
+  const msgs = document.getElementById('chat-messages');
+  const formatted = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+  msgs.innerHTML += `<div class="msg msg-ai"><div class="msg-label">System</div><div class="bubble" style="border-color:var(--accent);border-left:2px solid var(--accent)">${formatted}</div></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function formatAIMessage(text) {
+  let out = escHtml(text);
+  out = out.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => `<div class="code-block-inline">${code.trim()}</div>`);
+  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  out = out.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\n/g, '<br>');
+  return out;
+}
+
+let typingCounter = 0;
+function addTyping() {
+  const id = 'typing-' + (++typingCounter);
+  const msgs = document.getElementById('chat-messages');
+  msgs.innerHTML += `<div class="msg msg-ai" id="${id}"><div class="msg-label">Detective</div><div class="bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+  return id;
+}
+function removeTyping(id) { document.getElementById(id)?.remove(); }
+
+// ===================== AI INSIGHTS =====================
+const INSIGHT_PROMPT = `You are a data analyst. Given a dataset profile, generate exactly 5 specific, actionable insights.
+
+Return ONLY valid JSON array (no markdown, no explanation):
+[
+  {"type": "anomaly|pattern|quality|recommendation|stat", "title": "short title", "body": "2-3 sentence insight with specific numbers"},
+  ...
+]
+
+Types: anomaly (unusual finding), pattern (trend/correlation), quality (data issue), recommendation (action to take), stat (interesting statistic)`;
+
+async function generateInsights(refresh) {
+  if (!state.data.length) { toast('Upload a CSV first'); return; }
+
+  const list = document.getElementById('insights-list');
+  list.innerHTML = '<div style="color:var(--text3);font-size:0.82rem;padding:8px">Analyzing your data...</div>';
+
+  try {
+    const context = buildDataContext();
+    const text = await callClaude(INSIGHT_PROMPT, context);
+
+    let insights;
+    try {
+      const clean = text.replace(/```json\n?/g,'').replace(/```\n?/g,'').trim();
+      insights = JSON.parse(clean);
+    } catch {
+      insights = [{ type: 'stat', title: 'Analysis complete', body: text }];
+    }
+
+    const typeColors = { anomaly: 'var(--red)', pattern: 'var(--accent2)', quality: 'var(--amber)', recommendation: 'var(--green)', stat: 'var(--blue)' };
+    const typeIcons = { anomaly: '⚠', pattern: '↗', quality: '🛡', recommendation: '✓', stat: '📊' };
+
+    list.innerHTML = insights.map(ins => `
+      <div class="insight-card" style="border-left-color:${typeColors[ins.type]||'var(--accent)'}">
+        <div class="insight-label" style="color:${typeColors[ins.type]||'var(--accent2)'}">${typeIcons[ins.type]||'✦'} ${ins.type||'insight'}</div>
+        <div style="font-size:0.85rem;font-weight:600;margin-bottom:5px;color:var(--text)">${ins.title}</div>
+        <p>${ins.body}</p>
+      </div>`).join('');
+  } catch (e) {
+    list.innerHTML = `<p style="color:var(--red);font-size:0.8rem">Error: ${e.message}</p>`;
+  }
+}
+
+// ===================== EXPORT =====================
+async function exportReport() {
+  if (!state.profile) return;
+  const p = state.profile;
+  const cs = p.colStats;
+  const date = new Date().toLocaleDateString();
+
+  const chatLog = state.chatHistory.map(m => `**${m.role === 'user' ? 'User' : 'Detective'}:** ${m.content}`).join('\n\n');
+
+  const htmlReport = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Data Detective Report — ${escHtml(p.filename)}</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 24px;color:#1a1a2e;background:#fff}
+h1{font-size:1.8rem;font-weight:700;margin-bottom:4px}
+h2{font-size:1.1rem;font-weight:600;margin:28px 0 12px;border-bottom:1px solid #eee;padding-bottom:6px}
+h3{font-size:0.85rem;text-transform:uppercase;letter-spacing:0.06em;color:#666;margin:16px 0 8px}
+.meta{color:#666;font-size:0.85rem;margin-bottom:32px}
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+.stat-box{background:#f8f8fc;border-radius:8px;padding:14px}
+.stat-box .label{font-size:0.72rem;color:#888;text-transform:uppercase;letter-spacing:0.05em}
+.stat-box .value{font-size:1.6rem;font-weight:700;color:#6366f1}
+table{width:100%;border-collapse:collapse;font-size:0.82rem;margin-bottom:20px}
+th{text-align:left;padding:8px 12px;background:#f8f8fc;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.04em;color:#666;border-bottom:2px solid #e5e7eb}
+td{padding:7px 12px;border-bottom:1px solid #f0f0f0}
+.chat-entry{margin-bottom:14px;padding:10px 14px;border-radius:8px;background:#f8f8fc;font-size:0.83rem;line-height:1.6}
+.chat-entry.user{background:#eef2ff}
+pre{background:#f8f8fc;border-radius:6px;padding:12px;font-size:0.78rem;overflow-x:auto}
+.quality-item{display:flex;gap:10px;margin-bottom:8px;padding:10px 14px;border-radius:8px;background:#f8f8fc}
+.badge{font-size:0.65rem;font-weight:600;padding:2px 7px;border-radius:4px;flex-shrink:0;margin-top:2px}
+.badge-ok{background:#dcfce7;color:#166534}
+.badge-warn{background:#fef3c7;color:#92400e}
+.badge-error{background:#fee2e2;color:#991b1b}
+.badge-info{background:#dbeafe;color:#1e40af}
+</style></head><body>
+<h1>Data Detective Report</h1>
+<p class="meta">Dataset: <strong>${escHtml(p.filename)}</strong> &nbsp;·&nbsp; Generated ${date}</p>
+<div class="stat-row">
+  <div class="stat-box"><div class="label">Rows</div><div class="value">${p.rows.toLocaleString()}</div></div>
+  <div class="stat-box"><div class="label">Columns</div><div class="value">${p.cols}</div></div>
+  <div class="stat-box"><div class="label">Null cells</div><div class="value" style="color:${p.totalNulls>0?'#f59e0b':'#10b981'}">${p.nullPct}%</div></div>
+</div>
+
+<h2>Column statistics</h2>
+<table><thead><tr><th>Column</th><th>Type</th><th>Unique</th><th>Null %</th><th>Min</th><th>Max</th><th>Mean</th><th>Std</th></tr></thead><tbody>
+${state.headers.map(col => {
+  const s = cs[col];
+  return `<tr><td><strong>${escHtml(col)}</strong></td><td>${s.type}</td><td>${s.unique}</td><td style="color:${s.nullPct>10?'#ef4444':s.nullPct>0?'#f59e0b':'#10b981'}">${s.nullPct}%</td><td>${s.min??'—'}</td><td>${s.max??'—'}</td><td>${s.mean??'—'}</td><td>${s.std??'—'}</td></tr>`;
+}).join('')}
+</tbody></table>
+
+<h2>Data quality issues</h2>
+${generateQualityItems()}
+
+${chatLog ? `<h2>Analysis conversation</h2>
+${state.chatHistory.map(m => `<div class="chat-entry ${m.role === 'user' ? 'user' : ''}">${m.role === 'user' ? '<strong>You:</strong> ' : '<strong>Detective:</strong> '}${escHtml(m.content)}</div>`).join('')}` : ''}
+
+</body></html>`;
+
+  const blob = new Blob([htmlReport], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `data-detective-report-${Date.now()}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('Report exported ✓');
+}
+
+function generateQualityItems() {
+  const p = state.profile;
+  const cs = p.colStats;
+  const items = [];
+  const nullCols = state.headers.filter(c => cs[c].nullPct > 0).sort((a,b) => cs[b].nullPct - cs[a].nullPct);
+  if (nullCols.length === 0) items.push({ type: 'ok', title: 'No missing values', desc: 'All columns are complete.' });
+  else nullCols.forEach(col => items.push({ type: cs[col].nullPct > 30 ? 'error' : 'warn', title: `"${col}" — ${cs[col].nullPct}% missing`, desc: `${cs[col].nullCount} null rows` }));
+  if (p.duplicates > 0) items.push({ type: 'error', title: `${p.duplicates} duplicate rows`, desc: `${((p.duplicates/p.rows)*100).toFixed(1)}% of rows` });
+  else items.push({ type: 'ok', title: 'No duplicate rows', desc: '' });
+  return items.map(i => `<div class="quality-item"><span class="badge badge-${i.type}">${i.type.toUpperCase()}</span><div><strong>${escHtml(i.title)}</strong> <span style="color:#666">${escHtml(i.desc)}</span></div></div>`).join('');
+}
+
+// ===================== TABS =====================
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', ['overview','quality','charts','data','insights'][i] === name));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+// ===================== UTILS =====================
+function clearData() {
+  state.data = []; state.headers = []; state.profile = null; state.filename = '';
+  state.chatHistory = []; state.chartInstances.forEach(c => c.destroy()); state.chartInstances = [];
+  document.getElementById('upload-zone').style.display = '';
+  document.getElementById('dataset-info').classList.remove('show');
+  document.getElementById('clear-btn').style.display = 'none';
+  document.getElementById('export-btn').disabled = true;
+  ['overview','quality','charts','data','insights'].forEach(t => {
+    document.getElementById(t + '-empty').style.display = 'flex';
+    const c = document.getElementById(t === 'overview' ? 'overview-content' : t + '-content');
+    if (c) c.style.display = 'none';
+  });
+  document.getElementById('chat-messages').innerHTML = `<div class="msg msg-ai"><div class="msg-label">Detective</div><div class="bubble">Upload a CSV and ask me anything about it.</div></div>`;
+  toast('Dataset cleared');
+}
+
+function escHtml(str) {
+  return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toast(msg) {
+  const c = document.getElementById('toasts');
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  c.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+</script>
+</body>
+</html>
